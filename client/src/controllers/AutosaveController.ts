@@ -81,6 +81,13 @@ export interface AutosaveSuccessDetail {
   response: AutosaveSuccessResponse;
   data: AutosaveSuccessResponse;
   timestamp: Date;
+  /**
+   * The form data that was sent in the successful request, with any
+   * server-provided field updates applied. Listeners can use this as the
+   * saved baseline, so edits made while the request was in flight are
+   * still detected as unsaved.
+   */
+  formData: FormData;
 }
 
 /** The `detail` data for a `w-autosave:deactivated` event. */
@@ -276,6 +283,9 @@ export class AutosaveController extends Controller<
             HTMLInputElement | HTMLTextAreaElement | null;
           if (field) {
             field.value = fieldValue;
+            // Keep the sent data in sync so it can be used as the saved
+            // baseline without flagging the server update as a new edit.
+            formData.set(fieldName, fieldValue);
           }
         }
       }
@@ -308,6 +318,7 @@ export class AutosaveController extends Controller<
               response,
               data: response,
               trigger: event,
+              formData,
             },
           });
           resolve();

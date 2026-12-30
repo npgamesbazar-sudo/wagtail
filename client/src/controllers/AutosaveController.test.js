@@ -100,13 +100,16 @@ describe('AutosaveController', () => {
       const { detail: successEventDetail } = await successEvent;
 
       expect(mockRAF).toHaveBeenCalledTimes(1);
-      const { response, trigger } = successEventDetail;
+      const { response, trigger, formData } = successEventDetail;
       expect(response).toEqual({
         success: true,
         pk: 123,
         revision_id: 456,
       });
       expect(trigger).toBe(unsavedEvent);
+      // The sent data is included so listeners can use it as the saved
+      // baseline and still detect edits made during the request.
+      expect(formData.get('title')).toBe('Autosave title');
     });
 
     it('does not submit when save event is prevented', async () => {

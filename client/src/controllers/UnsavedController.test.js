@@ -636,6 +636,60 @@ describe('UnsavedController', () => {
       expect(events['w-unsaved:add']).toHaveLength(2);
       expect(events['w-unsaved:clear']).toHaveLength(2);
     });
+
+    it('should keep edits made while an autosave request was in flight', async () => {
+      await setup(/* html */ `
+        <form
+          id="form"
+          data-controller="w-unsaved"
+          data-action="w-autosave:success->w-unsaved#clear"
+          data-w-unsaved-confirmation-value="true"
+        >
+          <input type="text" id="name" name="name" value="John" />
+          <input type="hidden" name="csrfmiddlewaretoken" value="potatoken" />
+        </form>
+      `);
+
+      const form = document.querySelector('form');
+      const input = document.getElementById('name');
+
+      // The autosave request was sent with this value.
+      input.value = 'Saved person';
+      const sentFormData = new FormData(form);
+      sentFormData.set('overwrite_revision_id', '123');
+
+      // Another edit happens before the response arrives, too quickly
+      // for the periodic check to notice it.
+      input.value = 'Edited during save';
+      form.dispatchEvent(
+        new CustomEvent('w-autosave:success', {
+          detail: { formData: sentFormData },
+        }),
+      );
+
+      expect(form.getAttribute('data-w-unsaved-has-edits-value')).toEqual(
+        'true',
+      );
+
+      await jest.runOnlyPendingTimersAsync();
+      await jest.runOnlyPendingTimersAsync();
+
+      // The in-flight edit is reported so another save is triggered.
+      expect(events['w-unsaved:add']).toHaveLength(1);
+      expect(form.getAttribute('data-w-unsaved-has-edits-value')).toEqual(
+        'true',
+      );
+
+      // A following save of the current value clears the edits.
+      form.dispatchEvent(
+        new CustomEvent('w-autosave:success', {
+          detail: { formData: new FormData(form) },
+        }),
+      );
+      expect(form.getAttribute('data-w-unsaved-has-edits-value')).toEqual(
+        'false',
+      );
+    });
   });
 
   describe('handling comments data', () => {

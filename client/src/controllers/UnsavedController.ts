@@ -99,13 +99,25 @@ export class UnsavedController extends Controller<HTMLFormElement> {
    * @see https://developer.mozilla.org/en-US/docs/Web/API/File
    */
   get formData() {
+    return this.serializeFormData(new FormData(this.element));
+  }
+
+  /**
+   * Resolve the given `formData` into a comparable string with any
+   * unrelated data cleaned from the value.
+   */
+  serializeFormData(source: FormData) {
     const exclude = [
       'csrfmiddlewaretoken',
       'loaded_revision_id',
       'loaded_revision_created_at',
       'next',
+      'overwrite_revision_id',
     ];
-    const formData = new FormData(this.element);
+    // Clone so cleaning does not mutate the caller's FormData, e.g. the
+    // data sent in an autosave request.
+    const formData = new FormData();
+    source.forEach((value, key) => formData.append(key, value));
     exclude.forEach((key) => formData.delete(key));
 
     // Replace File objects with a comparable representation
@@ -199,10 +211,10 @@ export class UnsavedController extends Controller<HTMLFormElement> {
 
   /**
    * Take a snapshot of the current form data to use as the initial state
-   * for change detection.
+   * for change detection, or use the given serialized form data instead.
    */
-  setInitialFormData() {
-    const initialFormData = this.formData;
+  setInitialFormData(serializedFormData?: string) {
+    const initialFormData = serializedFormData ?? this.formData;
     this.initialFormData = initialFormData;
     this.previousFormData = initialFormData;
     this.dispatch('watch-edits', {
@@ -213,8 +225,24 @@ export class UnsavedController extends Controller<HTMLFormElement> {
 
   /**
    * Clear the tracking changes values and messages.
+   *
+   * When called from an autosave success event, the data sent in that
+   * request is used as the new baseline instead of the current form
+   * state. Edits made while the request was in flight then still count
+   * as unsaved, rather than being marked as saved.
    */
-  clear() {
+  clear(event?: CustomEvent<{ formData?: FormData }>) {
+    const sentFormData = event?.detail?.formData;
+    if (sentFormData instanceof FormData) {
+      this.setInitialFormData(this.serializeFormData(sentFormData));
+      this.hasCommentsValue = false;
+      this.forceValue = false;
+      this.hasEditsValue = this.formData !== this.initialFormData;
+      // Notify about any edits made while the request was in flight,
+      // including comment changes, so another save is triggered.
+      this.check();
+      return;
+    }
     this.setInitialFormData();
     this.hasEditsValue = false;
     this.hasCommentsValue = false;
